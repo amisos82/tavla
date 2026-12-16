@@ -246,6 +246,31 @@ input:focus { border-color: rgba(232,182,76,.6); box-shadow: 0 0 0 3px rgba(232,
   .topbar { padding: 8px 10px; }
   .table-info .muted { display: none; }
 }
+/* Bilgisayar: her şey tek ekrana sığsın, tahta yüksekliğe göre küçülsün */
+@media (min-width: 1001px) {
+  body { overflow: hidden; }
+  .topbar { height: 54px; }
+  .layout { height: calc(100dvh - 54px); grid-template-rows: minmax(0, 1fr); }
+  .board-wrap { min-height: 0; }
+  .board-holder { flex: 1 1 auto; min-height: 0; display: flex; justify-content: center; align-items: center; }
+  #board { height: 100%; width: auto; max-width: 100%; }
+  .side { min-height: 0; overflow-y: auto; }
+  .chat-panel { min-height: 220px; }
+  .chat-log { max-height: none; min-height: 80px; }
+}
+@media (min-width: 1001px) and (max-height: 760px) {
+  .layout { padding: 10px 18px; gap: 14px; }
+  .board-wrap, .side { gap: 8px; }
+  .player-strip { padding: 6px 12px; }
+  .chip { width: 24px; height: 24px; }
+  .pname { font-size: 14px; }
+  .bigscore { font-size: 22px; }
+  .btn-lg { padding: 10px 22px; font-size: 15px; }
+  .panel { padding: 10px 14px; }
+  .sb-num { font-size: 30px; }
+  .sb-list { max-height: 90px; }
+}
+
 /* Telefon yatay: tahta solda ekran yüksekliğini doldurur, gerisi sağ sütunda */
 @media (orientation: landscape) and (max-height: 540px) {
   body { overflow: hidden; }
