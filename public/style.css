@@ -300,3 +300,26 @@ input:focus { border-color: rgba(232,182,76,.6); box-shadow: 0 0 0 3px rgba(232,
   .status { grid-area: status; white-space: normal; text-align: left; font-size: 12px; line-height: 1.3; }
   .pipcount { display: none; }
 }
+
+/* ---------- Telefon dik: tahta dikey, ekranı doldurur ---------- */
+body.vertical { --top-h: 40px; }
+body.vertical .topbar { padding: 0 6px; padding-top: env(safe-area-inset-top); height: calc(var(--top-h) + env(safe-area-inset-top)); }
+body.vertical .icon-btn { width: 30px; height: 30px; font-size: 13px; border-radius: 8px; }
+body.vertical .top-actions { gap: 4px; }
+body.vertical .stage { padding: 3px 3px calc(3px + env(safe-area-inset-bottom)); }
+/* tahta oranı dikeyde 680:1060; üst çubuk + 2 şerit + durum satırı ≈ 92px */
+body.vertical .stage-inner {
+  width: min(100%, calc((100dvh - var(--top-h) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 8px - 84px) * 0.6415));
+  gap: 4px;
+}
+body.vertical #board { filter: drop-shadow(0 4px 8px rgba(0,0,0,.5)); }
+body.vertical .player-strip { height: 28px; padding: 0 8px; gap: 6px; border-radius: 8px; font-size: 12px; }
+body.vertical .chip { width: 15px; height: 15px; }
+body.vertical .pname { font-size: 13px; }
+body.vertical .pname .you { font-size: 11px; }
+body.vertical .pip { width: 7px; height: 7px; border-width: 1px; }
+body.vertical .bigscore { font-size: 15px; }
+body.vertical .turn-tag { font-size: 9px; padding: 1px 6px; }
+body.vertical .status { font-size: 11.5px; min-height: 16px; line-height: 16px; }
+body.vertical .overlay-card { padding: 16px 18px; }
+body.vertical .overlay-card .title { font-size: 21px; }

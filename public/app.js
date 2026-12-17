@@ -299,7 +299,8 @@
   }
 
   function buildStatic() {
-    const g = el('g', { id: 'static' }, svg);
+    const root = el('g', { id: 'root' }, svg);
+    const g = el('g', { id: 'static' }, root);
     // Dış çerçeve (ceviz)
     el('rect', { x: 0, y: 0, width: W, height: H, rx: 22, fill: 'url(#walnut)' }, g);
     el('rect', { x: 0, y: 0, width: W, height: H, rx: 22, filter: 'url(#grainDark)', fill: '#000' }, g);
@@ -356,16 +357,46 @@
     el('rect', { x: TRAY_X, y: TOP, width: TRAY_W, height: BOTTOM - TOP, rx: 8, fill: '#000', filter: 'url(#innerShade)' }, g);
     el('rect', { x: TRAY_X + 6, y: H / 2 - 2, width: TRAY_W - 12, height: 4, rx: 2, fill: 'url(#brass)', opacity: .7 }, g);
 
-    el('g', { id: 'labels' }, svg);
-    el('g', { id: 'dynamic' }, svg);
-    el('g', { id: 'fx' }, svg);
-    el('g', { id: 'hover' }, svg);
-    el('g', { id: 'hits' }, svg);
-    el('g', { id: 'ui' }, svg);
+    el('g', { id: 'labels' }, root);
+    el('g', { id: 'dynamic' }, root);
+    el('g', { id: 'fx' }, root);
+    el('g', { id: 'hover' }, root);
+    el('g', { id: 'hits' }, root);
+    el('g', { id: 'ui' }, root);
   }
 
   buildDefs();
   buildStatic();
+
+  // ---------- Telefon dik: tahta 90° döner, ekranın boyunu kullanır ----------
+  const vertMQ = window.matchMedia('(orientation: portrait) and (max-width: 760px)');
+  let vertical = false;
+  // Döndürülmüş tahtada yazılar ve zarlar dik dursun diye ters döndürülür.
+  function upright(node, x, y) {
+    if (vertical) node.setAttribute('transform', `rotate(-90 ${x} ${y})`);
+    return node;
+  }
+  function applyOrientation() {
+    vertical = vertMQ.matches;
+    document.body.classList.toggle('vertical', vertical);
+    svg.setAttribute('viewBox', vertical ? `0 0 ${H} ${W}` : `0 0 ${W} ${H}`);
+    const root = $('root');
+    if (vertical) root.setAttribute('transform', `translate(${H},0) rotate(90)`);
+    else root.removeAttribute('transform');
+    render();
+  }
+  vertMQ.addEventListener('change', applyOrientation);
+  applyOrientation();
+
+  // Tam ekran (Android Chrome vb.; iPhone'da ana ekrana ekleyince tam ekran açılır)
+  const fsOK = !!document.documentElement.requestFullscreen && window.matchMedia('(pointer: coarse)').matches;
+  if (fsOK) {
+    $('fsBtn').classList.remove('hidden');
+    $('fsBtn').onclick = () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+    };
+  }
 
   // ---------- Çizim ----------
   function drawChecker(parent, x, y, color, opts = {}) {
@@ -378,6 +409,7 @@
       el('circle', { cx: x, cy: y, r: 13, fill: color === 'w' ? '#3a1c0f' : '#f4ead4', opacity: .9 }, g);
       const t = el('text', { x, y: y + 5, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 700, 'font-family': 'Inter, sans-serif', fill: color === 'w' ? '#f4ead4' : '#3a1c0f' }, g);
       t.textContent = opts.label;
+      upright(t, x, y);
     }
     if (opts.selectable) {
       el('circle', { cx: x, cy: y, r: R + 3, fill: 'none', stroke: '#f5c542', 'stroke-width': 2.5, class: 'sel-glow' }, g);
@@ -386,7 +418,8 @@
   }
 
   function drawDie(parent, cx, cy, value, color, used, rolling, size = 54) {
-    const g = el('g', { class: 'die-g' + (rolling ? ' rolling' : ''), opacity: used ? .35 : 1 }, parent);
+    const outer = upright(el('g', {}, parent), cx, cy);
+    const g = el('g', { class: 'die-g' + (rolling ? ' rolling' : ''), opacity: used ? .35 : 1 }, outer);
     const s = size, h = s / 2;
     el('rect', { x: cx - h, y: cy - h, width: s, height: s, rx: s * 0.2, fill: color === 'b' ? 'url(#dieB)' : 'url(#dieW)', stroke: color === 'b' ? '#0a0503' : '#b9a57c', 'stroke-width': 1.5, filter: 'url(#softShadow)' }, g);
     el('rect', { x: cx - h + 4, y: cy - h + 3, width: s - 8, height: s * 0.35, rx: s * 0.15, fill: '#fff', opacity: color === 'b' ? .06 : .35 }, g);
@@ -503,6 +536,7 @@
       const y = isBottomRow(di) ? BOTTOM + 20 : TOP - 9;
       const t = el('text', { x, y, 'text-anchor': 'middle', 'font-size': 12, 'font-family': 'Inter, sans-serif', fill: 'rgba(255,225,180,.45)', 'font-weight': 600 }, labels);
       t.textContent = di + 1;
+      upright(t, x, y - 4);
     }
 
     // Noktalardaki pullar
@@ -551,6 +585,7 @@
         const p = trayPos(c, bd.off[c]);
         const t = el('text', { x: p.x, y: c === bc ? p.y - 6 : p.y + 16, 'text-anchor': 'middle', 'font-size': 13, 'font-weight': 700, 'font-family': 'Inter, sans-serif', fill: 'rgba(255,225,180,.7)' }, dyn);
         t.textContent = bd.off[c];
+        upright(t, p.x, c === bc ? p.y - 10 : p.y + 11);
       }
     }
 
@@ -586,6 +621,7 @@
     el('circle', { cx: p.x, cy: p.y, r: R, fill: 'rgba(245,197,66,.25)', stroke: '#f5c542', 'stroke-width': 2.5, 'stroke-dasharray': '6 5', class: 'target-mark' }, g);
     const t = el('text', { x: p.x, y: p.y + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, 'font-family': 'Inter, sans-serif', fill: '#fff3c4', class: 'target-mark' }, g);
     t.textContent = m.die;
+    upright(t, p.x, p.y);
   }
 
   function svgButton(parent, cx, cy, label, title, onClick) {
@@ -593,6 +629,7 @@
     el('circle', { cx, cy, r: 19, fill: 'rgba(20,10,4,.85)', stroke: 'rgba(245,197,66,.75)', 'stroke-width': 1.5 }, g);
     const t = el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 700, 'font-family': 'Inter, sans-serif', fill: '#f5d37a' }, g);
     t.textContent = label;
+    upright(t, cx, cy);
     el('title', {}, g).textContent = title;
     g.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
     return g;
@@ -614,7 +651,7 @@
     if (canRoll() && !autoRoll) {
       const x = sideX(state.you);
       const y = state.opening ? cy + 62 : cy;
-      const g = el('g', { class: 'roll-hint svg-btn' }, ui);
+      const g = upright(el('g', { class: 'roll-hint svg-btn' }, ui), x, y);
       el('rect', { x: x - 82, y: y - 21, width: 164, height: 42, rx: 21, fill: 'rgba(20,10,4,.85)', stroke: '#f5c542', 'stroke-width': 2 }, g);
       el('text', { x, y: y + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, 'font-family': 'Inter, sans-serif', fill: '#f5d37a' }, g).textContent = '🎲  Zar at';
       g.addEventListener('click', (e) => { e.stopPropagation(); doRoll(); });
