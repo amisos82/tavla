@@ -18,9 +18,13 @@ Linkle masaya oturulan, iki kişilik online tavla. Ahşap tahta, sohbet, puan du
 
 - Siteye gir → **Yeni Masa Aç** → **Linki kopyala** → arkadaşına gönder.
 - İlk giren Beyaz, ikinci giren Siyah olur; sonra gelenler izleyici olarak katılır ve sohbete yazabilir.
-- Pula tıkla → altın işaretli yere tıkla. Çift tıklama büyük zarı oynar.
-- **Geri Al:** O turdaki hamleleri geri alır. **Onayla:** Sırayı rakibe verir.
-- Klavye: Boşluk/Enter = zar at / onayla, Backspace = geri al.
+- **Zar atmak:** Sıra sendeyken tahtaya tıkla (ya da Boşluk). Üstteki **Otomatik at** açıksa zar kendiliğinden atılır.
+- **Hamle:** Pula bir kez tıkla, pul zar kadar kendisi gider. Önce soldaki zar oynanır; o zarla gidemiyorsa diğer zar oynanır.
+- **⇆** (zarların altında): Hangi zarın önce oynanacağını değiştirir. Klavye: S.
+- **↶** (zarların yanında): O turdaki hamleleri geri alır. Klavye: Backspace.
+- Oynanacak zar kalmayınca sıra kendiliğinden rakibe geçer (1 saniye içinde ↶ ile vazgeçebilirsin).
+- Fareyle pulun üstüne gelince nereye gideceği görünür.
+- 💬 düğmesi sohbeti ve puan durumunu açar (geniş ekranda sağda hep açık durur).
 
 ## Bilinmesi gerekenler (ücretsiz Render)
 

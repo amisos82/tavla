@@ -119,6 +119,31 @@
     if (!muted) soundTock();
   };
 
+  // Otomatik zar atma
+  let autoRoll = store.get('tavla.autoroll') === '1';
+  $('autoRoll').checked = autoRoll;
+  $('autoRoll').onchange = () => {
+    autoRoll = $('autoRoll').checked;
+    store.set('tavla.autoroll', autoRoll ? '1' : '0');
+    scheduleAuto();
+  };
+
+  // Sohbet çekmecesi
+  const wideMQ = window.matchMedia('(min-width: 1320px)');
+  let unread = 0;
+  const chatVisible = () => wideMQ.matches || $('drawer').classList.contains('open');
+  function setUnread(n) {
+    unread = n;
+    $('chatBadge').textContent = n > 9 ? '9+' : String(n);
+    $('chatBadge').classList.toggle('hidden', n === 0);
+  }
+  function toggleDrawer(open) {
+    $('drawer').classList.toggle('open', open);
+    if (open) { setUnread(0); const log = $('chatLog'); log.scrollTop = log.scrollHeight; }
+  }
+  $('chatBtn').onclick = () => toggleDrawer(!$('drawer').classList.contains('open'));
+  $('drawerClose').onclick = () => toggleDrawer(false);
+
   // ---------- İsim ----------
   let myName = store.get('tavla.name', '');
   function askName(cb) {
@@ -160,12 +185,13 @@
     ws.onmessage = (ev) => {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.type === 'state') onState(m);
-      else if (m.type === 'error') toast(m.message);
+      else if (m.type === 'error') { busy = false; toast(m.message); }
       else if (m.type === 'chat') addChat(m.message, true);
       else if (m.type === 'chatHistory') { $('chatLog').innerHTML = ''; m.messages.forEach(x => addChat(x, false)); }
     };
     ws.onclose = () => {
       clearInterval(pingTimer);
+      busy = false;
       $('connBadge').className = 'conn bad';
       $('reconnect').classList.remove('hidden');
       clearTimeout(reconnectTimer);
@@ -333,7 +359,9 @@
     el('g', { id: 'labels' }, svg);
     el('g', { id: 'dynamic' }, svg);
     el('g', { id: 'fx' }, svg);
+    el('g', { id: 'hover' }, svg);
     el('g', { id: 'hits' }, svg);
+    el('g', { id: 'ui' }, svg);
   }
 
   buildDefs();
@@ -352,7 +380,7 @@
       t.textContent = opts.label;
     }
     if (opts.selectable) {
-      el('circle', { cx: x, cy: y, r: R + 3, fill: 'none', stroke: '#f5c542', 'stroke-width': opts.selected ? 5 : 3, class: 'sel-glow' }, g);
+      el('circle', { cx: x, cy: y, r: R + 3, fill: 'none', stroke: '#f5c542', 'stroke-width': 2.5, class: 'sel-glow' }, g);
     }
     return g;
   }
@@ -384,46 +412,90 @@
     return s;
   }
 
-  let selected = null;
   let lastRollKey = '';
   let animating = null;
   let rollCounter = 0;
   let hitsBuiltFor = null;
+  let swapped = false;      // zar sırası ters mi (⇆)
+  let swapRollId = -1;
+  let busy = false;         // gönderilen istek cevaplanana kadar yeni tıklama yok
+  let hoverPt = null;
+  let autoTimer = null;
+  let autoKey = '';
+  const canHover = window.matchMedia('(hover: hover)').matches;
 
-  // Tıklama alanları yalnızca bakış yönü değişince yeniden kurulur (çift tıklama bozulmasın).
+  // Tıklama alanları yalnızca bakış yönü değişince yeniden kurulur.
   function buildHits() {
     const bc = bottomColor();
     if (hitsBuiltFor === bc) return;
     hitsBuiltFor = bc;
     const hits = $('hits');
     hits.innerHTML = '';
+    const add = (attrs, key) => {
+      const r = el('rect', { ...attrs, fill: 'transparent', class: 'hit-area' }, hits);
+      r.dataset.key = String(key);
+      r.addEventListener('click', () => onPoint(key));
+      if (canHover) {
+        r.addEventListener('mouseenter', () => { hoverPt = key; drawHover(); });
+        r.addEventListener('mouseleave', () => { if (hoverPt === key) { hoverPt = null; drawHover(); } });
+      }
+    };
     for (let i = 0; i < 24; i++) {
       const di = disp(i);
       const c = colOf(di);
       const x0 = c < 6 ? LEFT_X + c * PW : RIGHT_X + (c - 6) * PW;
       const y0 = isBottomRow(di) ? H / 2 : TOP;
-      const r = el('rect', { x: x0, y: y0, width: PW, height: H / 2 - TOP, fill: 'transparent', class: 'hit-area' }, hits);
-      r.addEventListener('click', () => onPoint(i));
-      r.addEventListener('dblclick', (e) => { e.preventDefault(); onDouble(i); });
+      add({ x: x0, y: y0, width: PW, height: H / 2 - TOP }, i);
     }
-    const barHit = el('rect', { x: BAR_X, y: TOP, width: BAR_W, height: BOTTOM - TOP, fill: 'transparent', class: 'hit-area' }, hits);
-    barHit.addEventListener('click', () => onPoint('bar'));
-    const trayHit = el('rect', { x: TRAY_X, y: TOP, width: TRAY_W, height: BOTTOM - TOP, fill: 'transparent', class: 'hit-area' }, hits);
-    trayHit.addEventListener('click', () => onTray());
+    add({ x: BAR_X, y: TOP, width: BAR_W, height: BOTTOM - TOP }, 'bar');
+    add({ x: TRAY_X, y: TOP, width: TRAY_W, height: BOTTOM - TOP }, 'off');
   }
 
   function legalList() { return (state && state.legal) || []; }
   function sources() { return new Set(legalList().map(m => String(m.from))); }
-  function targetsFor(from) { return legalList().filter(m => String(m.from) === String(from)); }
+
+  // Zarların gösterim sırası (⇆ ile değişir) ve kalan zarlar bu sırayla.
+  function diceOrder() {
+    const [a, b] = state.rolled;
+    return swapped ? [b, a] : [a, b];
+  }
+  function preferredDice() {
+    const rem = state.dice.slice();
+    const out = [];
+    for (const v of diceOrder()) {
+      const k = rem.indexOf(v);
+      if (k >= 0) { out.push(v); rem.splice(k, 1); }
+    }
+    return out.length ? out : rem;
+  }
+  // Önce sıradaki zarla oynar; olmuyorsa diğer zarla.
+  function pick(list) {
+    if (!list.length) return null;
+    for (const d of preferredDice()) {
+      const m = list.find(x => x.die === d);
+      if (m) return m;
+    }
+    return list[0];
+  }
+  function moveFrom(from) { return pick(legalList().filter(m => String(m.from) === String(from))); }
+  function moveTo(to) { return pick(legalList().filter(m => String(m.to) === String(to))); }
+
+  // Tıklanan yer için yapılacak hamle: kendi pulunsa onu oynat, değilse oraya gelen hamleyi bul.
+  function moveForClick(key) {
+    const srcs = sources();
+    if (key === 'off') return moveTo('off');
+    if (srcs.has(String(key))) return moveFrom(key);
+    if (srcs.has('bar')) return moveTo(key) || moveFrom('bar');
+    return moveTo(key);
+  }
 
   function render() {
     if (!state) return;
-    const dyn = $('dynamic'), fx = $('fx'), labels = $('labels');
-    dyn.innerHTML = ''; fx.innerHTML = ''; labels.innerHTML = '';
+    const dyn = $('dynamic'), fx = $('fx'), labels = $('labels'), ui = $('ui');
+    dyn.innerHTML = ''; fx.innerHTML = ''; labels.innerHTML = ''; ui.innerHTML = '';
     const bd = state.board;
-    const bc = bottomColor(), tc = OPP[bc];
-    const srcs = sources();
-    const targets = selected !== null ? targetsFor(selected) : [];
+    const bc = bottomColor();
+    const srcs = myTurnMove() ? sources() : new Set();
 
     // Nokta numaraları (alttaki oyuncunun bakışıyla)
     for (let di = 0; di < 24; di++) {
@@ -446,7 +518,6 @@
         const g = drawChecker(dyn, p.x, p.y, color, {
           label: isTop && n > 5 ? String(n) : null,
           selectable: isTop && srcs.has(String(i)),
-          selected: isTop && String(selected) === String(i),
         });
         if (isTop) { g.dataset.pt = String(i); }
       }
@@ -461,7 +532,6 @@
         const g = drawChecker(dyn, p.x, p.y, c, {
           label: isTop && n > 4 ? String(n) : null,
           selectable: isTop && c === state.you && srcs.has('bar'),
-          selected: isTop && selected === 'bar',
         });
         if (isTop) g.dataset.pt = 'bar-' + c;
       }
@@ -484,28 +554,51 @@
       }
     }
 
-    // Hedef işaretleri
-    for (const m of targets) {
-      if (m.to === 'off') {
-        el('rect', { x: TRAY_X + 3, y: H / 2 + 6, width: TRAY_W - 6, height: BOTTOM - H / 2 - 9, rx: 8, fill: 'rgba(245,197,66,.18)', stroke: '#f5c542', 'stroke-width': 3, class: 'target-mark' }, fx);
-        continue;
-      }
-      const v = bd.points[m.to];
-      const ownN = (state.you === 'w' && v > 0) || (state.you === 'b' && v < 0) ? Math.abs(v) : 0;
-      const p = stackPos(m.to, ownN);
-      el('circle', { cx: p.x, cy: p.y, r: R, fill: 'rgba(245,197,66,.28)', stroke: '#f5c542', 'stroke-width': 3, 'stroke-dasharray': '6 5', class: 'target-mark' }, fx);
-      const t = el('text', { x: p.x, y: p.y + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, 'font-family': 'Inter, sans-serif', fill: '#fff3c4', class: 'target-mark' }, fx);
-      t.textContent = m.die;
-    }
-
-    // Zarlar
-    drawDice(fx);
-
+    drawDice(fx, ui);
     buildHits();
-    void tc;
+
+    // Tıklanabilir yerler için imleç
+    const clickable = new Set();
+    if (myTurnMove() && !busy) {
+      for (const m of legalList()) { clickable.add(String(m.from)); clickable.add(String(m.to)); }
+    }
+    $('hits').querySelectorAll('.hit-area').forEach(r => r.classList.toggle('can', clickable.has(r.dataset.key)));
+    svg.classList.toggle('can-roll', canRoll());
+
+    drawHover();
   }
 
-  function drawDice(parent) {
+  // Fareyle üzerine gelince pulun nereye gideceğini göster (tıklamadan önce).
+  function drawHover() {
+    const g = $('hover');
+    g.innerHTML = '';
+    if (hoverPt === null || !myTurnMove() || busy) return;
+    const m = moveForClick(hoverPt);
+    if (!m) return;
+    const bd = state.board;
+    if (m.to === 'off') {
+      el('rect', { x: TRAY_X + 3, y: H / 2 + 6, width: TRAY_W - 6, height: BOTTOM - H / 2 - 9, rx: 8, fill: 'rgba(245,197,66,.18)', stroke: '#f5c542', 'stroke-width': 3, class: 'target-mark' }, g);
+      return;
+    }
+    const v = bd.points[m.to];
+    const ownN = (state.you === 'w' && v > 0) || (state.you === 'b' && v < 0) ? Math.abs(v) : 0;
+    const p = stackPos(m.to, ownN);
+    el('circle', { cx: p.x, cy: p.y, r: R, fill: 'rgba(245,197,66,.25)', stroke: '#f5c542', 'stroke-width': 2.5, 'stroke-dasharray': '6 5', class: 'target-mark' }, g);
+    const t = el('text', { x: p.x, y: p.y + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 800, 'font-family': 'Inter, sans-serif', fill: '#fff3c4', class: 'target-mark' }, g);
+    t.textContent = m.die;
+  }
+
+  function svgButton(parent, cx, cy, label, title, onClick) {
+    const g = el('g', { class: 'svg-btn' }, parent);
+    el('circle', { cx, cy, r: 19, fill: 'rgba(20,10,4,.85)', stroke: 'rgba(245,197,66,.75)', 'stroke-width': 1.5 }, g);
+    const t = el('text', { x: cx, y: cy + 6, 'text-anchor': 'middle', 'font-size': 18, 'font-weight': 700, 'font-family': 'Inter, sans-serif', fill: '#f5d37a' }, g);
+    t.textContent = label;
+    el('title', {}, g).textContent = title;
+    g.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+    return g;
+  }
+
+  function drawDice(parent, ui) {
     const bc = bottomColor();
     const sideX = (color) => (color === bc ? (RIGHT_X + FIELD_END) / 2 : (LEFT_X + BAR_X) / 2);
     const cy = H / 2;
@@ -515,83 +608,110 @@
       const rolling = key !== lastRollKey;
       if (rolling) { lastRollKey = key; soundDice(); }
       for (const c of ['w', 'b']) drawDie(parent, sideX(c), cy, state.opening[c], c, false, rolling);
-      return;
     }
+
+    // Zar atma sırası bende: tahtaya tıklamak yeterli
+    if (canRoll() && !autoRoll) {
+      const x = sideX(state.you);
+      const y = state.opening ? cy + 62 : cy;
+      const g = el('g', { class: 'roll-hint svg-btn' }, ui);
+      el('rect', { x: x - 82, y: y - 21, width: 164, height: 42, rx: 21, fill: 'rgba(20,10,4,.85)', stroke: '#f5c542', 'stroke-width': 2 }, g);
+      el('text', { x, y: y + 6, 'text-anchor': 'middle', 'font-size': 17, 'font-weight': 700, 'font-family': 'Inter, sans-serif', fill: '#f5d37a' }, g).textContent = '🎲  Zar at';
+      g.addEventListener('click', (e) => { e.stopPropagation(); doRoll(); });
+    }
+
     if (state.phase !== 'move' || !state.rolled || state.rolled.length === 0) return;
 
     const key = 'roll-' + state._rollId;
     const rolling = state._freshRoll && key !== lastRollKey;
     if (rolling) { lastRollKey = key; soundDice(); }
 
-    const [a, b] = state.rolled;
+    const [a, b] = diceOrder();
     const color = state.turn;
     const x = sideX(color);
     const remaining = state.dice.slice();
-    if (a === b) {
+    const double = a === b;
+    if (double) {
       const usedN = 4 - remaining.length;
-      const pos = [-87, -29, 29, 87];
-      pos.forEach((dx, idx) => drawDie(parent, x + dx, cy, a, color, idx < usedN, rolling, 50));
+      [-87, -29, 29, 87].forEach((dx, idx) => drawDie(parent, x + dx, cy, a, color, idx < usedN, rolling, 50));
     } else {
       const rem = remaining.slice();
       const used = (v) => { const k = rem.indexOf(v); if (k >= 0) { rem.splice(k, 1); return false; } return true; };
       drawDie(parent, x - 36, cy, a, color, used(a), rolling);
       drawDie(parent, x + 36, cy, b, color, used(b), rolling);
     }
+
+    if (state.turn !== state.you) return;
+    // ⇆ zar sırası (iki zar da duruyorsa)
+    if (!double && remaining.length === 2) {
+      svgButton(ui, x, cy + 50, '⇆', 'Zarların sırasını değiştir (S)', () => { swapped = !swapped; render(); });
+    }
+    // ↶ geri al
+    if (state.movesThisTurn > 0) {
+      svgButton(ui, x + (double ? 120 : 84), cy, '↶', 'Geri al (Backspace)', doUndo);
+    }
   }
 
   // ---------- Etkileşim ----------
   function myTurnMove() { return state && state.phase === 'move' && state.turn === state.you; }
+  function canRoll() { return !!(state && state.phase === 'roll' && state.turn === state.you && !busy); }
 
-  function doMove(from, to) {
-    const cands = legalList().filter(m => String(m.from) === String(from) && String(m.to) === String(to));
-    if (!cands.length) return false;
-    cands.sort((x, y) => x.die - y.die);
-    const m = cands[0];
+  function sendMove(m) {
+    if (!m || busy) return;
+    busy = true;
+    hoverPt = null;
     send({ type: 'move', from: m.from, to: m.to, die: m.die });
-    selected = null;
-    return true;
   }
-
-  function onPoint(i) {
-    if (!myTurnMove()) return;
-    if (selected !== null && i !== 'bar' && doMove(selected, i)) return;
-    const key = String(i);
-    if (sources().has(key)) {
-      selected = String(selected) === key ? null : (i === 'bar' ? 'bar' : i);
-    } else {
-      selected = null;
-    }
-    render();
-  }
-
-  function onDouble(i) {
-    if (!myTurnMove()) return;
-    const opts = targetsFor(i);
-    if (!opts.length) return;
-    opts.sort((x, y) => y.die - x.die);
-    send({ type: 'move', from: opts[0].from, to: opts[0].to, die: opts[0].die });
-    selected = null;
-  }
-
-  function onTray() {
-    if (!myTurnMove() || selected === null) return;
-    doMove(selected, 'off');
-  }
-
-  $('mainBtn').onclick = () => {
-    if (!state) return;
+  function doRoll() {
+    if (!canRoll()) return;
     ac();
-    if (state.phase === 'roll' && state.turn === state.you) send({ type: 'roll' });
-    else if (state.phase === 'move' && state.turn === state.you) send({ type: 'confirm' });
-    else if (state.phase === 'gameover') send({ type: 'newGame' });
-  };
-  $('undoBtn').onclick = () => { selected = null; send({ type: 'undo' }); };
+    busy = true;
+    send({ type: 'roll' });
+  }
+  function doConfirm() {
+    if (!myTurnMove() || busy || legalList().length > 0) return;
+    busy = true;
+    send({ type: 'confirm' });
+  }
+  function doUndo() {
+    if (!myTurnMove() || state.movesThisTurn === 0) return;
+    clearTimeout(autoTimer); autoKey = '';
+    busy = true;
+    send({ type: 'undo' });
+  }
+
+  function onPoint(key) {
+    if (!myTurnMove() || busy) return;
+    sendMove(moveForClick(key));
+  }
+  // Zar atma sırası bendeyse tahtanın herhangi bir yerine tıklamak zarı atar.
+  svg.addEventListener('click', () => { if (canRoll()) doRoll(); });
+
+  // Otomatik zar atma ve oynanacak zar kalmayınca sırayı kendiliğinden geçirme.
+  function scheduleAuto() {
+    if (!state) return;
+    let key = '', fn = null, delay = 0;
+    if (canRoll() && autoRoll) {
+      key = 'roll-' + state.turn + '-' + state._rollId + '-' + (state.opening ? 'o' : '');
+      fn = doRoll; delay = state.opening ? 1400 : 450;
+    } else if (myTurnMove() && legalList().length === 0) {
+      key = 'confirm-' + state._rollId + '-' + state.movesThisTurn;
+      fn = doConfirm; delay = state.movesThisTurn === 0 ? 1700 : 1000;
+    }
+    if (key === autoKey) return;
+    clearTimeout(autoTimer);
+    autoKey = key;
+    if (fn) autoTimer = setTimeout(fn, delay);
+  }
 
   document.addEventListener('keydown', (e) => {
     if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
-    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!$('mainBtn').disabled) $('mainBtn').click(); }
-    if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) { if (!$('undoBtn').disabled) $('undoBtn').click(); }
-    if (e.key === 'Escape') { selected = null; render(); }
+    if (e.key === ' ' || e.key === 'Enter') {
+      e.preventDefault();
+      if (canRoll()) doRoll(); else doConfirm();
+    }
+    if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); doUndo(); }
+    if ((e.key === 's' || e.key === 'S') && myTurnMove()) { swapped = !swapped; render(); }
   });
 
   // ---------- Animasyon ----------
@@ -642,12 +762,9 @@
     s._rollId = rollCounter;
     state = s;
 
-    // Seçim geçerli değilse sıfırla
-    if (selected !== null && !sources().has(String(selected))) selected = null;
-    if (myTurnMove()) {
-      const srcs = sources();
-      if (srcs.size === 1 && srcs.has('bar')) selected = 'bar';
-    }
+    busy = false;
+    // Yeni zar gelince zar sırası sıfırlanır
+    if (s._rollId !== swapRollId) { swapRollId = s._rollId; swapped = false; }
 
     render();
 
@@ -658,6 +775,7 @@
     if (prevState && prevState.phase !== 'gameover' && s.phase === 'gameover') soundWin();
 
     renderUI();
+    scheduleAuto();
   }
 
   function playerStrip(color) {
@@ -671,15 +789,10 @@
     return {
       active,
       html: `
-        <span class="chip ${color}"></span>
-        <div>
-          <div class="pname">${name}${isYou ? '<span class="you">(sen)</span>' : ''}</div>
-          <div class="pmeta">
-            ${p ? `<span><span class="dot ${p.online ? 'on' : 'off'}"></span> ${p.online ? 'çevrim içi' : 'ayrıldı'}</span>` : ''}
-            <span>${COLOR_TR[color]}</span>
-            <span class="pipcount">Pip: ${pipCount(state.board, color)}</span>
-          </div>
-        </div>
+        <span class="chip ${color}" title="${COLOR_TR[color]}"></span>
+        <span class="pname">${name}${isYou ? '<span class="you">(sen)</span>' : ''}</span>
+        ${p ? `<span class="dot ${p.online ? 'on' : 'off'}" title="${p.online ? 'çevrim içi' : 'ayrıldı'}"></span>` : ''}
+        <span class="pipcount" title="Pip sayısı">${pipCount(state.board, color)}</span>
         <div class="pscore">
           ${active ? '<span class="turn-tag">Sırada</span>' : ''}
           <div class="pips">${pips}</div>
@@ -696,43 +809,35 @@
     $('playerTop').innerHTML = top.html; $('playerTop').classList.toggle('active', top.active);
     $('playerBottom').innerHTML = bot.html; $('playerBottom').classList.toggle('active', bot.active);
 
-    // Durum metni + butonlar
-    const mb = $('mainBtn'), ub = $('undoBtn');
+    // Durum satırı
     let status = '';
-    mb.disabled = true; ub.disabled = true; mb.classList.remove('pulse');
     const legal = legalList();
-    const turnName = state.turn ? esc(nameOf(state.turn)) : '';
+    const turnName = state.turn ? '<b>' + esc(nameOf(state.turn)) + '</b>' : '';
 
     if (state.phase === 'waiting') {
-      status = state.you ? 'Rakip bekleniyor. Linki arkadaşına gönder 👉' : 'Oyuncular bekleniyor.';
-      mb.textContent = 'Zar At';
+      status = state.you ? 'Rakip bekleniyor. Üstteki 🔗 ile linki arkadaşına gönder.' : 'Oyuncular bekleniyor.';
     } else if (state.phase === 'roll') {
-      mb.textContent = 'Zar At 🎲';
       if (state.turn === state.you) {
-        status = state.opening ? `${esc(state.lastMessage)} Zar atma sırası sende.` : 'Zar atma sırası sende.';
-        mb.disabled = false; mb.classList.add('pulse');
+        const tail = autoRoll ? 'Zar atılıyor…' : 'Zar atmak için tahtaya tıkla (ya da Boşluk).';
+        status = state.opening ? `${esc(state.lastMessage)} ${tail}` : tail;
       } else {
         status = state.opening ? esc(state.lastMessage) : `${turnName} zar atıyor…`;
       }
     } else if (state.phase === 'move') {
       if (state.turn === state.you) {
-        ub.disabled = state.movesThisTurn === 0;
         if (legal.length === 0) {
-          mb.textContent = state.movesThisTurn === 0 ? 'Pas Geç' : 'Onayla ✓';
-          mb.disabled = false; mb.classList.add('pulse');
-          status = state.movesThisTurn === 0 ? (state.lastMessage || 'Oynanacak hamle yok.') : 'Hamleni onayla ya da geri al.';
+          status = state.movesThisTurn === 0
+            ? `${esc(state.lastMessage || 'Oynanacak hamle yok.')} Sıra rakibe geçiyor…`
+            : 'Sıra rakibe geçiyor… (vazgeçmek için ↶)';
         } else {
-          mb.textContent = 'Onayla ✓';
-          status = selected !== null ? 'Altın işaretli yere tıkla.' : 'Oynamak istediğin pula tıkla (çift tıklama: büyük zarı oynar).';
+          const [d] = preferredDice();
+          status = `Oynatmak istediğin pula tıkla — önce <b>${d}</b> oynanır, ⇆ ile değiştir.`;
         }
       } else {
-        mb.textContent = 'Onayla ✓';
         status = `${turnName} oynuyor…`;
       }
     } else if (state.phase === 'gameover') {
-      mb.textContent = state.matchWinner ? 'Yeni Maç' : 'Sonraki Oyun';
-      mb.disabled = !state.you; if (state.you) mb.classList.add('pulse');
-      status = state.matchWinner ? `🏆 ${esc(nameOf(state.matchWinner))} maçı kazandı!` : `${esc(nameOf(state.winner))} oyunu kazandı.`;
+      status = state.matchWinner ? `🏆 <b>${esc(nameOf(state.matchWinner))}</b> maçı kazandı!` : `<b>${esc(nameOf(state.winner))}</b> oyunu kazandı.`;
     }
     if (!state.you && state.phase !== 'waiting') status = '👀 İzleyicisin. ' + status;
     $('status').innerHTML = status;
@@ -793,7 +898,10 @@
     } else {
       div.className = 'msg';
       div.innerHTML = `<span class="who ${m.color || 's'}">${esc(m.name)}</span>${esc(m.text)}<span class="time">${time}</span>`;
-      if (live && state && m.name !== myName) soundTock();
+      if (live && state && m.name !== myName) {
+        soundTock();
+        if (!chatVisible()) { setUnread(unread + 1); toast(`💬 ${m.name}: ${m.text}`); }
+      }
     }
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
     log.appendChild(div);

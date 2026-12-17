@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Tavla — Arkadaşlarla Online</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -34,37 +34,43 @@
     <div class="table-info">
       <span class="muted">Masa</span>
       <strong id="tableCode">—</strong>
-      <button id="copyLinkBtn" class="btn btn-ghost btn-sm" title="Linki kopyala">🔗 Linki kopyala</button>
+      <button id="copyLinkBtn" class="icon-btn" title="Linki kopyala">🔗</button>
     </div>
     <div class="top-actions">
       <span id="connBadge" class="conn ok" title="Bağlantı">●</span>
-      <button id="soundBtn" class="btn btn-ghost btn-sm" title="Ses">🔊</button>
-      <button id="renameBtn" class="btn btn-ghost btn-sm" title="İsmini değiştir">✎</button>
+      <label class="switch" title="Sıra sana gelince zar kendiliğinden atılır">
+        <input type="checkbox" id="autoRoll">
+        <span class="track"></span>
+        <span class="lbl">Otomatik at</span>
+      </label>
+      <button id="soundBtn" class="icon-btn" title="Ses">🔊</button>
+      <button id="renameBtn" class="icon-btn" title="İsmini değiştir">✎</button>
+      <button id="chatBtn" class="icon-btn chat-btn" title="Sohbet ve puan">💬<span id="chatBadge" class="badge-dot hidden"></span></button>
     </div>
   </header>
 
-  <main class="layout">
-    <div class="board-wrap">
-      <div id="playerTop" class="player-strip"></div>
-      <div class="board-holder">
-        <svg id="board" viewBox="0 0 1060 680" preserveAspectRatio="xMidYMid meet" aria-label="Tavla tahtası"></svg>
-        <div id="overlay" class="overlay hidden"></div>
-        <div id="reconnect" class="reconnect hidden">
-          <div class="spinner"></div>
-          <div>Sunucuya bağlanılıyor…<br><span class="small muted">Sunucu uykudaysa uyanması bir dakika sürebilir.</span></div>
+  <div class="main">
+    <main class="stage">
+      <div class="stage-inner">
+        <div id="playerTop" class="player-strip"></div>
+        <div class="board-holder">
+          <svg id="board" viewBox="0 0 1060 680" preserveAspectRatio="xMidYMid meet" aria-label="Tavla tahtası"></svg>
+          <div id="overlay" class="overlay hidden"></div>
+          <div id="reconnect" class="reconnect hidden">
+            <div class="spinner"></div>
+            <div>Sunucuya bağlanılıyor…<br><span class="small muted">Sunucu uykudaysa uyanması bir dakika sürebilir.</span></div>
+          </div>
         </div>
-      </div>
-      <div id="playerBottom" class="player-strip"></div>
-      <div class="controls">
+        <div id="playerBottom" class="player-strip"></div>
         <div id="status" class="status">Bağlanılıyor…</div>
-        <div class="btn-row">
-          <button id="undoBtn" class="btn btn-wood" disabled>↶ Geri Al</button>
-          <button id="mainBtn" class="btn btn-gold btn-lg" disabled>Zar At</button>
-        </div>
       </div>
-    </div>
+    </main>
 
-    <aside class="side">
+    <aside id="drawer" class="drawer">
+      <div class="drawer-head">
+        <span>Puan &amp; Sohbet</span>
+        <button id="drawerClose" class="icon-btn" title="Kapat">✕</button>
+      </div>
       <div class="panel">
         <h3>Puan Durumu</h3>
         <div id="scoreboard"></div>
@@ -85,7 +91,7 @@
         </div>
       </div>
     </aside>
-  </main>
+  </div>
 </section>
 
 <!-- İsim penceresi -->
